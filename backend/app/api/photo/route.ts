@@ -1,11 +1,10 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import type { User } from "@prisma/client";
 import { handleApiError } from "../../../lib/apiError";
 import { explainPhoto } from "../../../lib/orchestrator";
 import { prisma } from "../../../lib/db";
 import { checkAndConsumeQuota, QUOTA_REACHED_MESSAGES } from "../../../lib/quota";
-import { SESSION_COOKIE_NAME, verifySession } from "../../../lib/session";
+import { resolveWebUser } from "../../../lib/webUser";
 
 const langSchema = z.enum(["dyu", "mos"], {
   message: "lang doit être 'dyu' ou 'mos'",
@@ -15,34 +14,6 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 
 function isAcceptedType(mimeType: string): boolean {
   return mimeType.startsWith("image/") || mimeType === "application/pdf";
-}
-
-/**
- * Résout l'utilisateur web courant à partir du cookie de session.
- * Anonyme (pas de cookie valide) -> pseudo-utilisateur non persisté, quota
- * non suivi. Voir app/api/text/route.ts pour le détail de cette limitation
- * connue (acceptable pour le hackathon).
- */
-async function resolveWebUser(request: NextRequest): Promise<{ user: User; anonymous: boolean }> {
-  const cookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const userId = cookie ? verifySession(cookie) : null;
-
-  if (userId) {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (user) return { user, anonymous: false };
-  }
-
-  const anonymousUser: User = {
-    id: "anonymous",
-    organizationId: null,
-    preferredLang: null,
-    tier: "free",
-    requestsToday: 0,
-    quotaResetAt: new Date(),
-    paidCreditsLeft: 0,
-    createdAt: new Date(),
-  };
-  return { user: anonymousUser, anonymous: true };
 }
 
 export async function POST(request: NextRequest) {
