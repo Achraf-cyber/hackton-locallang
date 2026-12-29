@@ -13,6 +13,34 @@ const PAGE_WIDTH = 595.28; // A4 portrait, points
 const PAGE_HEIGHT = 841.89;
 const MARGIN = 56;
 
+/** Lettres du mooré et du dioula sans équivalent décomposable en Unicode. */
+const LOCAL_LETTERS: Record<string, string> = {
+  ɛ: "e", Ɛ: "E", ɔ: "o", Ɔ: "O", ɩ: "i", Ɩ: "I", ʋ: "u", Ʋ: "U",
+  ɲ: "ny", Ɲ: "Ny", ŋ: "ng", Ŋ: "Ng",
+};
+
+/**
+ * Rend un texte affichable avec les polices PDF standard, limitées à
+ * l'encodage WinAnsi : pdf-lib lève une erreur sur tout autre caractère, ce
+ * qui empêchait de générer le récépissé d'un nom comme "Tɩɛndrebeogo". Les
+ * accents français sont conservés ; le reste est translittéré, ou "?".
+ */
+export function toPrintable(text: string, supported: ReadonlySet<number>): string {
+  const isSupported = (char: string) => supported.has(char.codePointAt(0)!);
+  let result = "";
+  for (const char of text.normalize("NFC").replace(/\s+/g, " ")) {
+    if (isSupported(char)) {
+      result += char;
+      continue;
+    }
+    const base = char.normalize("NFD").replace(/\p{M}/gu, "");
+    const replacement = LOCAL_LETTERS[base] ?? base;
+    // Une marque combinante seule (ex. le tilde de "ɛ̃") disparaît simplement.
+    result += [...replacement].every(isSupported) ? replacement : "?";
+  }
+  return result;
+}
+
 export async function generateRecepissePdf(demande: StoredDemande): Promise<Uint8Array> {
   const { demandeur, filiation, documents } = demande.payload;
 
@@ -21,9 +49,11 @@ export async function generateRecepissePdf(demande: StoredDemande): Promise<Uint
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 
+  const supported = new Set(font.getCharacterSet());
+
   let y = PAGE_HEIGHT - MARGIN;
   const drawLine = (text: string, opts: { size?: number; font?: typeof font; color?: ReturnType<typeof rgb>; gap?: number } = {}) => {
-    page.drawText(text, {
+    page.drawText(toPrintable(text, supported), {
       x: MARGIN,
       y,
       size: opts.size ?? 11,
