@@ -71,8 +71,6 @@ async function postForm(url: string, form: FormData): Promise<ApiResult> {
   return (await res.json()) as ApiResult;
 }
 
-const WEB_USER_ID_STORAGE_KEY = "lldp_web_user_id";
-
 async function registerEmail(email: string): Promise<string | null> {
   const res = await fetch("/api/register-email", {
     method: "POST",
@@ -81,22 +79,11 @@ async function registerEmail(email: string): Promise<string | null> {
     credentials: "include",
   });
   const data = (await res.json()) as { userId?: string };
-  if (data.userId) {
-    localStorage.setItem(WEB_USER_ID_STORAGE_KEY, data.userId);
-    return data.userId;
-  }
-  return null;
+  return data.userId ?? null;
 }
 
 async function payForCredits(): Promise<{ status: string; paidCreditsLeft: number } | null> {
-  const userId = localStorage.getItem(WEB_USER_ID_STORAGE_KEY);
-  if (!userId) return null;
-  const res = await fetch("/api/pay", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId, amountFcfa: 100, creditsRequested: 10 }),
-    credentials: "include",
-  });
+  const res = await fetch("/api/pay", { method: "POST", credentials: "include" });
   if (!res.ok) return null;
   return (await res.json()) as { status: string; paidCreditsLeft: number };
 }
@@ -944,10 +931,7 @@ export default function Home() {
             <div className={styles.modalActions}>
               <button
                 type="button"
-                onClick={() => {
-                  setShowEmailModal(false);
-                  localStorage.setItem(WEB_USER_ID_STORAGE_KEY, "anonymous_declined");
-                }}
+                onClick={() => setShowEmailModal(false)}
                 className={styles.modalCancel}
               >
                 Ignorer
@@ -958,8 +942,6 @@ export default function Home() {
                   setShowEmailModal(false);
                   if (emailInput && emailInput.includes("@")) {
                     registerEmail(emailInput).catch(() => {});
-                  } else {
-                    localStorage.setItem(WEB_USER_ID_STORAGE_KEY, "anonymous_declined");
                   }
                 }}
                 className={styles.modalSubmit}

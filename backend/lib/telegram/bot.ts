@@ -22,6 +22,7 @@ import type { LocalLang } from "../modelService";
 import { answerInLanguage, explainPhoto, voiceToVoice } from "../orchestrator";
 import { resolveUser, getChatContext } from "../identity";
 import { checkAndConsumeQuota, QUOTA_REACHED_MESSAGES } from "../quota";
+import { buyCreditPack } from "../payments";
 import { prisma } from "../db";
 import { getCachedSpeechUrl } from "../audioCache";
 import { fetchPregeneratedAudio } from "../pregeneratedAudio";
@@ -887,22 +888,9 @@ export function getBot(): Bot {
     if (ctx.message.text.trim().toUpperCase() === "PAYER") {
       try {
         const dbUser = await resolveUser("telegram", ctx.chat.id.toString());
-        const baseUrl =
-          process.env.NEXT_PUBLIC_BASE_URL ?? "http://localhost:3000";
-        const res = await fetch(`${baseUrl}/api/pay`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            userId: dbUser.id,
-            amountFcfa: 100,
-            creditsRequested: 10,
-          }),
-        });
-        const data = (await res.json()) as { paidCreditsLeft?: number };
+        const { paidCreditsLeft } = await buyCreditPack(dbUser.id);
         await ctx.reply(
-          `✅ Paiement simulé confirmé. Il vous reste ${
-            data.paidCreditsLeft ?? "?"
-          } requêtes payées.`
+          `✅ Paiement simulé confirmé. Il vous reste ${paidCreditsLeft} requêtes payées.`
         );
       } catch (err) {
         console.error("[telegram] paiement simulé échoué:", err);

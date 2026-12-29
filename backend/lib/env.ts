@@ -15,6 +15,12 @@ const envSchema = z.object({
   // /speak reste sur MODEL_SERVICE_URL (mode "un seul Space", ex. en local).
   TTS_SERVICE_URL: z.string().url("TTS_SERVICE_URL doit être une URL valide").optional(),
   TELEGRAM_TOKEN: z.string().optional(),
+  // Secret partagé avec Telegram (paramètre `secret_token` de setWebhook).
+  // Optionnel : si absent, l'origine des mises à jour n'est pas vérifiée.
+  TELEGRAM_WEBHOOK_SECRET: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{16,256}$/, "TELEGRAM_WEBHOOK_SECRET : 16 à 256 caractères parmi A-Z a-z 0-9 _ -")
+    .optional(),
   // URL de CE déploiement Next.js lui-même (pas un Space externe) : sert au
   // bot Telegram pour aller chercher le PDF de récépissé généré par
   // app/api/demo/demandes/[code]/recepisse (voir lib/telegram/bot.ts,
@@ -26,6 +32,12 @@ const envSchema = z.object({
   // standard. Optionnel : si absent, lib/demoAutomation.ts retombe sur un
   // lancement Playwright EN-PROCESS (dev local uniquement, jamais en prod).
   AUTOMATION_SERVICE_URL: z.string().url("AUTOMATION_SERVICE_URL doit être une URL valide").optional(),
+  // Secret de signature du cookie de session (voir lib/session.ts).
+  // Optionnel : retombe sur GEMINI_API_KEY pour les déploiements existants.
+  SESSION_SECRET: z.string().min(32, "SESSION_SECRET doit faire au moins 32 caractères").optional(),
+  // Clé des routes /api/admin/* (voir lib/adminAuth.ts). Optionnelle : si
+  // absente, ces routes sont désactivées.
+  ADMIN_API_KEY: z.string().min(24, "ADMIN_API_KEY doit faire au moins 24 caractères").optional(),
   DATABASE_URL: z.string().min(1, "DATABASE_URL manquant"),
 });
 

@@ -1,8 +1,6 @@
-// À protéger avant tout usage réel avec une authentification appropriée
-// (pas d'auth pour l'instant, endpoint interne pour le hackathon).
-
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { requireAdmin } from "../../../../lib/adminAuth";
 import { prisma } from "../../../../lib/db";
 
 const bodySchema = z.object({
@@ -12,6 +10,9 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
+
   let json: unknown;
   try {
     json = await request.json();
@@ -31,7 +32,10 @@ export async function POST(request: NextRequest) {
   return Response.json({ id: org.id });
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
+
   const organizations = await prisma.organization.findMany({
     include: { _count: { select: { users: true } } },
   });

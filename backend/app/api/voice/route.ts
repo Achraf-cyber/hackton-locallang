@@ -1,11 +1,10 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import type { User } from "@prisma/client";
 import { handleApiError } from "../../../lib/apiError";
 import { voiceToVoice } from "../../../lib/orchestrator";
 import { prisma } from "../../../lib/db";
 import { checkAndConsumeQuota, QUOTA_REACHED_MESSAGES } from "../../../lib/quota";
-import { SESSION_COOKIE_NAME, verifySession } from "../../../lib/session";
+import { resolveWebUser } from "../../../lib/webUser";
 import { getChatContext } from "../../../lib/identity";
 
 const langSchema = z.enum(["dyu", "mos"], {
@@ -18,34 +17,6 @@ const langSchema = z.enum(["dyu", "mos"], {
 // d'abus). Même ordre de grandeur que la photo, un peu plus large car un
 // message vocal légitime peut dépasser quelques minutes.
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-
-/**
- * Résout l'utilisateur web courant à partir du cookie de session.
- * Anonyme (pas de cookie valide) -> pseudo-utilisateur non persisté, quota
- * non suivi. Voir app/api/text/route.ts pour le détail de cette limitation
- * connue (acceptable pour le hackathon).
- */
-async function resolveWebUser(request: NextRequest): Promise<{ user: User; anonymous: boolean }> {
-  const cookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  const userId = cookie ? verifySession(cookie) : null;
-
-  if (userId) {
-    const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (user) return { user, anonymous: false };
-  }
-
-  const anonymousUser: User = {
-    id: "anonymous",
-    organizationId: null,
-    preferredLang: null,
-    tier: "free",
-    requestsToday: 0,
-    quotaResetAt: new Date(),
-    paidCreditsLeft: 0,
-    createdAt: new Date(),
-  };
-  return { user: anonymousUser, anonymous: true };
-}
 
 export async function POST(request: NextRequest) {
   let form: FormData;
@@ -81,6 +52,15 @@ export async function POST(request: NextRequest) {
     return Response.json({ needLanguage: true }, { status: 400 });
   }
 
+  // Avant le quota : un fichier refusé ne doit pas coûter une requête à l'usager.
+  const file = form.get("file");
+  if (!(file instanceof Blob)) {
+    return Response.json({ error: "Fichier audio manquant (champ 'file')." }, { status: 400 });
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    return Response.json({ error: "Fichier audio trop volumineux (20 Mo maximum)." }, { status: 400 });
+  }
+
   if (!anonymous) {
     const quota = await checkAndConsumeQuota(user);
     if (!quota.allowed) {
@@ -90,14 +70,6 @@ export async function POST(request: NextRequest) {
         { status: 402 },
       );
     }
-  }
-
-  const file = form.get("file");
-  if (!(file instanceof Blob)) {
-    return Response.json({ error: "Fichier audio manquant (champ 'file')." }, { status: 400 });
-  }
-  if (file.size > MAX_FILE_BYTES) {
-    return Response.json({ error: "Fichier audio trop volumineux (20 Mo maximum)." }, { status: 400 });
   }
 
   const filename = file instanceof File && file.name ? file.name : "audio.webm";

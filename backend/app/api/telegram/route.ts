@@ -1,5 +1,7 @@
 import { webhookCallback } from "grammy";
 import { waitUntil } from "@vercel/functions";
+import { getEnv } from "../../../lib/env";
+import { safeEqual } from "../../../lib/safeEqual";
 import { getBot } from "../../../lib/telegram/bot";
 
 // Plafond explicite (au lieu de dépendre du défaut de la plateforme, qui
@@ -31,6 +33,14 @@ export const maxDuration = 300;
 const handleUpdate = webhookCallback(getBot(), "std/http", "throw", Infinity);
 
 export async function POST(request: Request): Promise<Response> {
+  // Vérifié ICI et non via l'option secretToken de grammY : son refus (401)
+  // arriverait dans la tâche différée, après que nous avons déjà répondu 200.
+  const secret = getEnv().TELEGRAM_WEBHOOK_SECRET;
+  const provided = request.headers.get("x-telegram-bot-api-secret-token") ?? "";
+  if (secret && !safeEqual(provided, secret)) {
+    return new Response("unauthorized", { status: 401 });
+  }
+
   // BUG CORRIGÉ : `waitUntil(handleUpdate(request))` passait l'objet Request
   // original tel quel à une tâche différée. grammY lit le corps via
   // `request.json()` À L'INTÉRIEUR de cette tâche, mais le flux du corps de

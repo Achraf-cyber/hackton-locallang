@@ -33,12 +33,9 @@ import {
 } from "../demo/data";
 import { t, tBilingual, type Trilingual } from "../messages";
 import {
-  getNextMissingField,
   formatFieldPrompt,
-  formatFieldPromptAudio,
   matchFieldAnswer,
   matchOptionValue,
-  casierFieldAudioKey,
   FIELD_ORDER,
   type CasierFields,
   type FieldSpec,
@@ -126,15 +123,12 @@ async function saveSession(chatId: number | string, session: CasierSession): Pro
     step: session.step,
     fields: session.fields as Prisma.InputJsonValue,
     pendingFieldKey: session.pendingField?.key ?? null,
-    // `as Uint8Array | undefined` : Node's Buffer (ArrayBufferLike) et le
-    // Uint8Array<ArrayBuffer> attendu par le client Prisma généré diffèrent
-    // sur ce paramètre générique précis alors qu'un Buffer EST un Uint8Array
-    // valide à l'exécution -- friction de typage connue entre @types/node et
-    // Prisma, pas un vrai risque à l'exécution.
-    doc1Buffer: session.doc1?.buffer as any,
+    // Copie en Uint8Array<ArrayBuffer>, le type exact attendu par Prisma (un
+    // Buffer peut aussi reposer sur un SharedArrayBuffer).
+    doc1Buffer: session.doc1 ? new Uint8Array(session.doc1.buffer) : undefined,
     doc1MimeType: session.doc1?.mimeType,
     doc1FileName: session.doc1?.fileName,
-    doc2Buffer: session.doc2?.buffer as any,
+    doc2Buffer: session.doc2 ? new Uint8Array(session.doc2.buffer) : undefined,
     doc2MimeType: session.doc2?.mimeType,
     doc2FileName: session.doc2?.fileName,
     lastActivityAt: new Date(),
