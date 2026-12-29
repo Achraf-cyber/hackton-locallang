@@ -26,6 +26,9 @@ const envSchema = z.object({
   // standard. Optionnel : si absent, lib/demoAutomation.ts retombe sur un
   // lancement Playwright EN-PROCESS (dev local uniquement, jamais en prod).
   AUTOMATION_SERVICE_URL: z.string().url("AUTOMATION_SERVICE_URL doit être une URL valide").optional(),
+  // Clé des routes /api/admin/* (voir lib/adminAuth.ts). Optionnelle : si
+  // absente, ces routes sont désactivées.
+  ADMIN_API_KEY: z.string().min(24, "ADMIN_API_KEY doit faire au moins 24 caractères").optional(),
   DATABASE_URL: z.string().min(1, "DATABASE_URL manquant"),
 });
 
