@@ -50,17 +50,7 @@ export async function POST(request: NextRequest) {
     return Response.json({ needLanguage: true }, { status: 400 });
   }
 
-  if (!anonymous) {
-    const quota = await checkAndConsumeQuota(user);
-    if (!quota.allowed) {
-      const message = QUOTA_REACHED_MESSAGES[finalLang] ?? QUOTA_REACHED_MESSAGES.fr;
-      return Response.json(
-        { error: "quota_reached", message, payUrl: "/api/pay" },
-        { status: 402 },
-      );
-    }
-  }
-
+  // Avant le quota : un fichier refusé ne doit pas coûter une requête à l'usager.
   const file = form.get("file");
   if (!(file instanceof Blob)) {
     return Response.json(
@@ -79,6 +69,18 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+
+  if (!anonymous) {
+    const quota = await checkAndConsumeQuota(user);
+    if (!quota.allowed) {
+      const message = QUOTA_REACHED_MESSAGES[finalLang] ?? QUOTA_REACHED_MESSAGES.fr;
+      return Response.json(
+        { error: "quota_reached", message, payUrl: "/api/pay" },
+        { status: 402 },
+      );
+    }
+  }
+
   const buffer = Buffer.from(await file.arrayBuffer());
 
   try {

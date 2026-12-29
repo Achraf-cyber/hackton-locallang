@@ -52,6 +52,15 @@ export async function POST(request: NextRequest) {
     return Response.json({ needLanguage: true }, { status: 400 });
   }
 
+  // Avant le quota : un fichier refusé ne doit pas coûter une requête à l'usager.
+  const file = form.get("file");
+  if (!(file instanceof Blob)) {
+    return Response.json({ error: "Fichier audio manquant (champ 'file')." }, { status: 400 });
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    return Response.json({ error: "Fichier audio trop volumineux (20 Mo maximum)." }, { status: 400 });
+  }
+
   if (!anonymous) {
     const quota = await checkAndConsumeQuota(user);
     if (!quota.allowed) {
@@ -61,14 +70,6 @@ export async function POST(request: NextRequest) {
         { status: 402 },
       );
     }
-  }
-
-  const file = form.get("file");
-  if (!(file instanceof Blob)) {
-    return Response.json({ error: "Fichier audio manquant (champ 'file')." }, { status: 400 });
-  }
-  if (file.size > MAX_FILE_BYTES) {
-    return Response.json({ error: "Fichier audio trop volumineux (20 Mo maximum)." }, { status: 400 });
   }
 
   const filename = file instanceof File && file.name ? file.name : "audio.webm";
