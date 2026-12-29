@@ -58,17 +58,50 @@ export function toAbsoluteAudioUrl(audioUrl: string, base: string = baseUrl()): 
   return `${base}${audioUrl.startsWith("/") ? "" : "/"}${audioUrl}`;
 }
 
-async function readError(res: Response): Promise<never> {
-  let detail = "";
+/**
+ * Délai maximal d'UN appel. Large, car un Space Hugging Face en veille peut
+ * mettre plus d'une minute à répondre, mais borné : sans lui, un Space bloqué
+ * retient la fonction Vercel jusqu'à sa durée maximale (300 s) sans que
+ * l'usager reçoive la moindre erreur.
+ */
+export const MODEL_SERVICE_TIMEOUT_MS = 120_000;
+
+/** POST vers un service modèles ; toute erreur devient une ModelServiceError. */
+async function post<T>(base: string, path: string, init: RequestInit): Promise<T> {
   try {
-    detail = await res.text();
-  } catch {
-    /* ignore */
+    // Le signal couvre aussi la lecture du corps, pas seulement les en-têtes.
+    const res = await fetch(`${base}${path}`, {
+      ...init,
+      method: "POST",
+      signal: AbortSignal.timeout(MODEL_SERVICE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new ModelServiceError(
+        `model-service ${res.status} ${res.statusText}${detail ? `: ${detail}` : ""}`,
+        res.status,
+      );
+    }
+    return (await res.json()) as T;
+  } catch (err) {
+    if (err instanceof ModelServiceError) throw err;
+    if (err instanceof Error && err.name === "TimeoutError") {
+      throw new ModelServiceError(
+        `Le service modèles (${path}) n'a pas répondu en ${MODEL_SERVICE_TIMEOUT_MS / 1000} s`,
+        504,
+      );
+    }
+    throw new ModelServiceError(
+      `Impossible de joindre le service modèles (${path}): ${(err as Error).message}`,
+    );
   }
-  throw new ModelServiceError(
-    `model-service ${res.status} ${res.statusText}${detail ? `: ${detail}` : ""}`,
-    res.status,
-  );
+}
+
+function postJson<T>(base: string, path: string, body: unknown): Promise<T> {
+  return post<T>(base, path, {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }
 
 /** Voix (langue locale) -> texte. */
@@ -82,16 +115,7 @@ export async function transcribe(
   form.append("file", new Blob([bytes as BlobPart]), filename);
   form.append("lang", lang);
 
-  let res: Response;
-  try {
-    res = await fetch(`${asrBaseUrl()}/transcribe`, { method: "POST", body: form });
-  } catch (err) {
-    throw new ModelServiceError(
-      `Impossible de joindre le service modèles (/transcribe): ${(err as Error).message}`,
-    );
-  }
-  if (!res.ok) await readError(res);
-  return (await res.json()) as { text: string };
+  return post<{ text: string }>(asrBaseUrl(), "/transcribe", { body: form });
 }
 
 /** Texte en langue locale -> français. */
@@ -99,20 +123,7 @@ export async function toFrench(
   text: string,
   fromLang: LocalLang,
 ): Promise<{ textFr: string }> {
-  let res: Response;
-  try {
-    res = await fetch(`${baseUrl()}/to-french`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, lang: fromLang }),
-    });
-  } catch (err) {
-    throw new ModelServiceError(
-      `Impossible de joindre le service modèles (/to-french): ${(err as Error).message}`,
-    );
-  }
-  if (!res.ok) await readError(res);
-  const data = (await res.json()) as { text_fr: string };
+  const data = await postJson<{ text_fr: string }>(baseUrl(), "/to-french", { text, lang: fromLang });
   return { textFr: data.text_fr };
 }
 
@@ -129,20 +140,10 @@ export async function localize(
   textFr: string,
   lang: LocalLang,
 ): Promise<{ translated: string; audioUrl: string }> {
-  let translateRes: Response;
-  try {
-    translateRes = await fetch(`${baseUrl()}/translate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text_fr: textFr, lang }),
-    });
-  } catch (err) {
-    throw new ModelServiceError(
-      `Impossible de joindre le service modèles (/translate): ${(err as Error).message}`,
-    );
-  }
-  if (!translateRes.ok) await readError(translateRes);
-  const { translated } = (await translateRes.json()) as { translated: string };
+  const { translated } = await postJson<{ translated: string }>(baseUrl(), "/translate", {
+    text_fr: textFr,
+    lang,
+  });
 
   const { audioUrl } = await speak(translated, lang);
   return { translated, audioUrl };
@@ -156,19 +157,6 @@ export async function localize(
  * incorrect si le texte d'entrée est déjà en langue locale.
  */
 export async function speak(text: string, lang: LocalLang): Promise<{ audioUrl: string }> {
-  let res: Response;
-  try {
-    res = await fetch(`${ttsBaseUrl()}/speak`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, lang }),
-    });
-  } catch (err) {
-    throw new ModelServiceError(
-      `Impossible de joindre le service modèles (/speak): ${(err as Error).message}`,
-    );
-  }
-  if (!res.ok) await readError(res);
-  const data = (await res.json()) as { audio_url: string };
+  const data = await postJson<{ audio_url: string }>(ttsBaseUrl(), "/speak", { text, lang });
   return { audioUrl: toAbsoluteAudioUrl(data.audio_url, ttsBaseUrl()) };
 }
