@@ -74,7 +74,7 @@ export async function submitCasierDemande(
 
   const referenceCode = generateReferenceCode();
   
-  const payload = {
+  const payload: DemoFormState = {
     demandeur: formState.demandeur,
     filiation: formState.filiation,
     documents: [
@@ -88,7 +88,7 @@ export async function submitCasierDemande(
   const demande = {
     referenceCode,
     submittedAt: new Date().toISOString(),
-    payload: payload as any
+    payload,
   };
 
   const pdfBytes = await generateRecepissePdf(demande);
